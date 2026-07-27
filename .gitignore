@@ -1,0 +1,38 @@
+# Secrets
+.env
+
+# Logs
+logs/
+
+# Session DB
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Node
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# AI 生成的图片/视频/文件（不进版本）
+frontend/public/generated/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# uv
+uv.lock
+
+# TypeScript build info
+*.tsbuildinfo

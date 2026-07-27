@@ -1,0 +1,25 @@
+﻿[project]
+name = "doubao-realtime-voice"
+version = "0.1.0"
+description = "璞嗗寘绔埌绔疄鏃惰闊?(pipecat + Doubao S2S realtime, 绾鍒扮鏃犵骇鑱?"
+requires-python = ">=3.11"
+dependencies = [
+    "pipecat-ai[webrtc,websocket,runner,google]>=1.5.0",
+    "python-dotenv>=1.0",
+    "loguru>=0.7",
+    "pyyaml>=6.0",
+    "httpx>=0.27",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.5",
+    "pytest>=8.0",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.uv]
+package = false
