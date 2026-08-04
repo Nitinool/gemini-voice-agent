@@ -1,3 +1,7 @@
+@import "tailwindcss";
+@import "@pipecat-ai/voice-ui-kit/styles";
+@import "@pipecat-ai/voice-ui-kit/utilities";
+
 /* voice-agent-demo 最终样式
    - 左侧 HistorySidebar 可折叠（300px ↔ 48px）
    - 右侧 main 包含 Plasma 背景 + 顶部条 + 字幕区 + 控制条
@@ -88,29 +92,6 @@ html, body, #root {
   z-index: 1;
   flex: 1;
   min-height: 0;
-}
-
-/* 摄像头小窗（画中画）：右下角浮在 plasma 上，可拖动 */
-.camera-preview {
-  position: absolute;
-  right: 16px;
-  bottom: 16px;
-  width: 200px;
-  height: 150px;
-  border-radius: 10px;
-  overflow: hidden;
-  border: 1px solid rgba(0, 0, 0, 0.25);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
-  background: #000;
-  z-index: 3;
-  cursor: move;
-  touch-action: none; /* 防止拖动时触发滚动 */
-  user-select: none;
-}
-.camera-preview video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
 }
 
 /* 字幕/状态浮层：在 plasma 下方居中（不再叠加在 plasma 中央） */
@@ -289,47 +270,12 @@ html, body, #root {
   order: -1;
 }
 
-.history-avatar-bar {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 6px;
-  flex: 1;
-  min-width: 0;
-}
 .history-sidebar.is-collapsed .history-avatar-bar {
   flex: 0 0 auto;
   flex-direction: column;
   gap: 10px;
 }
 
-.history-avatar {
-  border: none;
-  background: transparent;
-  padding: 0;
-  cursor: pointer;
-  border-radius: 50%;
-  opacity: 0.5;
-  transition: opacity 0.2s, transform 0.2s, box-shadow 0.2s;
-  flex-shrink: 0;
-}
-.history-avatar:hover {
-  opacity: 0.85;
-  transform: scale(1.08);
-}
-.history-avatar.is-active {
-  opacity: 1;
-  transform: scale(1.12);
-  box-shadow: 0 0 0 2px var(--c, var(--color-primary)), 0 0 8px var(--c, var(--color-primary));
-}
-.history-avatar-emoji {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  font-size: 14px;
-}
 
 /* 折叠时：隐藏状态文字（只剩圆点）和 history body */
 .history-sidebar.is-collapsed .agent-status-inline-label {
@@ -449,19 +395,24 @@ html, body, #root {
   gap: 4px;
 }
 .task-item {
+  position: relative;
   padding: 6px 8px;
   border-radius: 6px;
   background: var(--color-muted);
   font-size: 12px;
-  cursor: default;
+  cursor: pointer;
   transition: background 0.15s;
 }
-.task-item.is-done {
-  cursor: pointer;
-}
-.task-item.is-done:hover {
+.task-item:hover {
   background: var(--color-background);
   outline: 1px solid var(--color-border);
+}
+.task-item.is-failed,
+.task-item.is-interrupted {
+  opacity: 0.8;
+}
+.task-item.is-unread {
+  outline: 1px solid #3b82f6;
 }
 .task-item-header {
   display: flex;
@@ -496,18 +447,43 @@ html, body, #root {
   font-size: 10px;
   color: var(--color-muted-foreground);
 }
-.task-item-result {
-  margin-top: 6px;
-  padding: 6px 8px;
-  font-size: 11px;
-  line-height: 1.5;
-  color: var(--color-foreground);
-  background: var(--color-background);
-  border-radius: 4px;
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 120px;
-  overflow-y: auto;
+.task-item-emoji {
+  flex-shrink: 0;
+  font-size: 12px;
+  line-height: 1;
+}
+.task-item-unread-dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #3b82f6;
+}
+.task-item-del {
+  flex-shrink: 0;
+  display: none;
+  padding: 2px;
+  border: none;
+  background: transparent;
+  color: var(--color-muted-foreground);
+  cursor: pointer;
+  border-radius: 3px;
+}
+.task-item:hover .task-item-del {
+  display: inline-flex;
+}
+.task-item-del:hover {
+  color: #ef4444;
+  background: var(--color-muted);
+}
+.task-panel-meta {
+  display: flex;
+  gap: 8px;
+}
+.task-panel-unread {
+  font-size: 10px;
+  color: #3b82f6;
+  font-weight: 500;
 }
 .task-spinner {
   display: inline-flex;
@@ -722,13 +698,6 @@ html, body, #root {
   color: var(--color-foreground);
   border-bottom-color: var(--color-primary);
 }
-.settings-drawer-tabs-root {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
 .settings-drawer-body {
   flex: 1;
   min-height: 0;
@@ -799,71 +768,7 @@ html, body, #root {
 }
 
 /* Agent 卡片 */
-.settings-agent-card {
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  padding: 12px;
-  margin-bottom: 12px;
-  background: var(--color-background);
-}
-.settings-agent-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-.settings-agent-emoji {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  font-size: 14px;
-  flex-shrink: 0;
-}
-.settings-agent-id {
-  flex: 1;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-foreground);
-}
-.settings-dirty-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #f59e0b;
-  flex-shrink: 0;
-}
 
-.settings-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: 8px;
-}
-.settings-field > span {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--color-muted-foreground);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-.settings-field textarea {
-  font-family: inherit;
-  font-size: 13px;
-  line-height: 1.5;
-  resize: vertical;
-  min-height: 80px;
-}
-.settings-select {
-  font-family: inherit;
-  font-size: 13px;
-  padding: 6px 8px;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: var(--color-background);
-  color: var(--color-foreground);
-}
 
 /* Provider 分组 */
 .settings-provider {
@@ -925,12 +830,6 @@ html, body, #root {
 }
 
 /* === per-persona 消息区（在 sidebar 内） === */
-.placeholder {
-  display: grid;
-  place-items: center;
-  color: var(--color-muted-foreground);
-  font-size: 14px;
-}
 .messages {
   flex: 1;
   min-height: 0;
@@ -957,15 +856,6 @@ html, body, #root {
   flex-direction: row-reverse;
   align-items: center;
   gap: 6px;
-}
-.msg-avatar {
-  font-size: 16px;
-  flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
 }
 .msg-col {
   display: flex;
@@ -1010,51 +900,12 @@ html, body, #root {
 }
 
 /* 工具调用过渡气泡 */
-.tool-bubble-content {
-  color: var(--color-muted-foreground, #888);
-  font-style: italic;
-  animation: tool-pulse 1.5s ease-in-out infinite;
-}
 @keyframes tool-pulse {
   0%, 100% { opacity: 0.55; }
   50% { opacity: 1; }
 }
 
 /* 生成的图片消息 */
-.msg-image-link {
-  text-decoration: none;
-  display: inline-block;
-  cursor: zoom-in;
-}
-.msg-image-link:hover .msg-image-bubble {
-  border-color: var(--color-foreground) !important;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
-}
-.msg-image-link:hover .msg-image {
-  opacity: 0.9;
-}
-.msg-image-bubble {
-  padding: 6px !important;
-  max-width: 320px;
-  display: block;
-  border: 1px solid var(--color-border) !important;
-  border-radius: 8px;
-  transition: border-color 0.15s, box-shadow 0.15s;
-}
-.msg-image {
-  display: block;
-  width: 100%;
-  max-width: 300px;
-  border-radius: 6px;
-  transition: opacity 0.15s;
-}
-.msg-image-prompt {
-  display: block;
-  font-size: 11px;
-  color: var(--color-muted-foreground);
-  margin-top: 4px;
-  font-style: italic;
-}
 
 /* === Agent 设置面板 === */
 .agent-settings {

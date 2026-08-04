@@ -9,7 +9,7 @@
  * 卡在"加载失败"。改由 useAgents 监听 sessions_update（连接就绪信号）触发 refresh。
  */
 import { cn } from '@pipecat-ai/voice-ui-kit';
-import { useAgents } from './useAgents';
+import { useAgents } from '../hooks/useAgents';
 
 export function AgentList() {
   const { agents, activeAgentId, loading, error, switchAgent } = useAgents();

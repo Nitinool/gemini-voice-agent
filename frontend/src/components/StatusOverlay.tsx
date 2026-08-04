@@ -14,11 +14,11 @@ import {
   SpinLoader,
   usePipecatConnectionState,
 } from '@pipecat-ai/voice-ui-kit';
-import { useAgentState } from './useAgentState';
+import { useAgentPhase } from '../hooks/AgentStateContext';
 
 export function StatusOverlay() {
   const { isConnected, isConnecting } = usePipecatConnectionState();
-  const { phase } = useAgentState();
+  const phase = useAgentPhase();
 
   // 连接中优先显示
   if (isConnecting || !isConnected) {
@@ -36,7 +36,7 @@ export function StatusOverlay() {
   // idle -> "Listening…"，其他阶段按实际显示
   const displayPhase = phase === 'idle' ? 'listening' : phase;
 
-  let label = '';
+  let label: string;
   if (displayPhase === 'listening') label = 'Listening…';
   else if (displayPhase === 'thinking') label = 'Thinking…';
   else return null;

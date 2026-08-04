@@ -2,9 +2,8 @@
  * voice-agent-demo 前端 — 单角色（豆包）
  * Plasma 固定金色配色，左侧 sidebar 会话列表 + 消息历史 + settings.
  */
-import '@pipecat-ai/voice-ui-kit/styles';
 
-import { useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 import {
   PipecatAppBase,
   FullScreenContainer,
@@ -16,20 +15,19 @@ import {
   TranscriptOverlay,
   type PipecatBaseChildProps,
 } from '@pipecat-ai/voice-ui-kit';
-import { Plasma, type PlasmaConfig, type PlasmaRef } from '@pipecat-ai/voice-ui-kit/webgl';
+import { Plasma, type PlasmaConfig } from '@pipecat-ai/voice-ui-kit/webgl';
 
 import { PLASMA_COLORS } from './config';
-import { HistorySidebar } from './HistorySidebar';
-import { HistoryReplayInjector } from './HistoryReplayInjector';
-import { SessionActivator } from './SessionActivator';
-import { SendTextInput } from './SendTextInput';
-import { StatusOverlay } from './StatusOverlay';
-import { CameraPreview } from './CameraPreview';
-import { PersonaKaraokeOverlay } from './PersonaKaraokeOverlay';
+import { HistorySidebar } from './components/HistorySidebar';
+import { ServerMessageSubscriber } from './components/ServerMessageSubscriber';
+import { AgentStateProvider } from './hooks/AgentStateContext';
+import { SessionActivator } from './components/SessionActivator';
+import { SendTextInput } from './components/SendTextInput';
+import { StatusOverlay } from './components/StatusOverlay';
+import { PersonaKaraokeOverlay } from './components/PersonaKaraokeOverlay';
 
 /** Plasma 全屏背景层（固定金色配色）.*/
 function PlasmaBackground() {
-  const plasmaRef = useRef<PlasmaRef | null>(null);
   const initialConfig = useMemo<PlasmaConfig>(() => {
     const [c1, c2, c3] = PLASMA_COLORS;
     return {
@@ -43,7 +41,6 @@ function PlasmaBackground() {
 
   return (
     <Plasma
-      ref={plasmaRef}
       className="app-plasma"
       initialConfig={initialConfig}
       fallbackContent={<div className="app-plasma-fallback" />}
@@ -52,18 +49,26 @@ function PlasmaBackground() {
 }
 
 export default function App() {
+  // 从 URL 读目标 agent/session，通过 offer URL 的 query param 传给后端，
+  // 让后端在 Gemini 连接前激活正确的会话（避免 Gemini seed 错会话）
+  const urlParams = new URLSearchParams(window.location.search);
+  const targetSession = urlParams.get('session') || '';
+  const targetAgent = urlParams.get('agent') || '';
+  const offerEndpoint = `/api/offer?session=${encodeURIComponent(targetSession)}&agent=${encodeURIComponent(targetAgent)}`;
+
   return (
     <FullScreenContainer>
       <PipecatAppBase
         transportType="smallwebrtc"
-        connectParams={{ webrtcUrl: '/api/offer' }}
-        clientOptions={{ enableMic: true, enableCam: true }}
+        connectParams={{ webrtcRequestParams: { endpoint: offerEndpoint } }}
+        clientOptions={{ enableMic: true, enableCam: false }}
         connectOnMount
       >
         {({ handleConnect, handleDisconnect }: PipecatBaseChildProps) => (
-          <div className="app-shell">
-            <HistoryReplayInjector />
-            <SessionActivator />
+          <AgentStateProvider>
+            <div className="app-shell">
+              <ServerMessageSubscriber />
+              <SessionActivator />
             <HistorySidebar />
             <main className="app-main">
               <PlasmaBackground />
@@ -83,7 +88,6 @@ export default function App() {
                     fadeOutDuration={4000}
                   />
                 </div>
-                <CameraPreview />
               </div>
               <div className="app-control-bar">
                 <ControlBar>
@@ -99,6 +103,7 @@ export default function App() {
               </div>
             </main>
           </div>
+          </AgentStateProvider>
         )}
       </PipecatAppBase>
     </FullScreenContainer>

@@ -6,8 +6,8 @@
  */
 import { useState } from 'react';
 import { Button, cn } from '@pipecat-ai/voice-ui-kit';
-import { Settings, PanelLeftClose, PanelLeftOpen } from './icons';
-import { useSettings } from './useSettings';
+import { Settings, PanelLeftClose, PanelLeftOpen } from '../icons';
+import { useSettings } from '../hooks/useSettings';
 import { PersonaConversation } from './PersonaConversation';
 import { AgentStatusInline } from './AgentStatusInline';
 import { SettingsDrawer } from './SettingsDrawer';

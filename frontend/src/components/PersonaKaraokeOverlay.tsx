@@ -23,7 +23,7 @@ import {
   type ConversationMessage,
   type BotOutputText,
 } from '@pipecat-ai/client-react';
-import { useAgentState } from './useAgentState';
+import { useAgentPhase } from '../hooks/AgentStateContext';
 
 function isBotOutputText(t: unknown): t is BotOutputText {
   return !!t && typeof t === 'object' && 'spoken' in t && 'unspoken' in t;
@@ -43,7 +43,7 @@ export function PersonaKaraokeOverlay() {
 
 function PersonaKaraokeOverlayInner() {
   const { messages } = usePipecatConversation();
-  const { phase } = useAgentState();
+  const phase = useAgentPhase();
 
   // 取最后一条 assistant message
   const last = useMemo<ConversationMessage | null>(() => {
@@ -108,7 +108,7 @@ function PersonaKaraokeOverlayInner() {
   return (
     <div
       className={`karaoke-overlay ${visibility === 'fading' ? 'is-fading' : ''}`}
-      style={{ ['--fade-duration' as any]: `${FADE_DURATION}ms` }}
+      style={{ ['--fade-duration' as never]: `${FADE_DURATION}ms` } as React.CSSProperties}
     >
       {last.parts.map((p, i) => {
         const t = p.text;

@@ -7,8 +7,8 @@ worker: delegate_task 工具的后台 HTTP 调用（Phase 3 启用，Phase 2 禁
 from agents.config import (
     AgentConfig,
     WorkerConfig,
-    call_worker_llm,
+    call_worker_llm_with_tools,
     load_agents_config,
 )
 
-__all__ = ["AgentConfig", "WorkerConfig", "load_agents_config", "call_worker_llm"]
+__all__ = ["AgentConfig", "WorkerConfig", "load_agents_config", "call_worker_llm_with_tools"]

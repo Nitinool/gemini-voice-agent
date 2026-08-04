@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import { Button, cn } from '@pipecat-ai/voice-ui-kit';
 import { usePipecatClient } from '@pipecat-ai/client-react';
-import { useServerConfig } from './useServerConfig';
+import { useServerConfig } from '../hooks/useServerConfig';
 import { MemoryPanel } from './MemoryPanel';
 import { AgentSettings } from './AgentSettings';
 
@@ -71,17 +71,13 @@ export function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
               {config && (
                 <div className="settings-provider">
                   <ProviderGroup title="LLM" rows={[
-                    ['Provider', config.provider.llm.provider],
-                    ['Model', config.provider.llm.model || '-'],
-                    ['Base URL', config.provider.llm.base_url || '-'],
+                    ['Provider', config.provider.llm || '-'],
                   ]} />
                   <ProviderGroup title="TTS" rows={[
-                    ['Provider', config.provider.tts.provider],
-                    ['Voice', config.provider.tts.voice || '-'],
+                    ['Provider', config.provider.tts || '-'],
                   ]} />
                   <ProviderGroup title="STT" rows={[
-                    ['Provider', config.provider.stt.provider],
-                    ['Resource', config.provider.stt.resource || '-'],
+                    ['Provider', config.provider.stt || '-'],
                   ]} />
                   <p className="settings-provider-note">
                     Provider settings are read-only. To change them, update the server

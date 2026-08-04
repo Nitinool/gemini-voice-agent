@@ -6,7 +6,7 @@
  */
 import { useEffect, useState } from 'react';
 import { Button, cn } from '@pipecat-ai/voice-ui-kit';
-import { useAgents, type AgentConfig } from './useAgents';
+import { useAgents, type AgentConfig } from '../hooks/useAgents';
 
 const AVAILABLE_TOOLS = [
   'get_weather',
@@ -37,13 +37,13 @@ export function AgentSettings() {
 
   const selected = editing.find((a) => a.id === selectedId);
 
-  const updateField = (field: string, value: any) => {
+  const updateField = (field: string, value: string | boolean | string[]) => {
     setEditing((prev) =>
       prev.map((a) => (a.id === selectedId ? { ...a, [field]: value } : a)),
     );
   };
 
-  const updateLLM = (field: string, value: any) => {
+  const updateLLM = (field: string, value: string | boolean | string[]) => {
     setEditing((prev) =>
       prev.map((a) =>
         a.id === selectedId
@@ -53,7 +53,7 @@ export function AgentSettings() {
     );
   };
 
-  const updateTTS = (field: string, value: any) => {
+  const updateTTS = (field: string, value: string | boolean | string[]) => {
     setEditing((prev) =>
       prev.map((a) =>
         a.id === selectedId

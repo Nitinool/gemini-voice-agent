@@ -11,9 +11,8 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { Button, cn } from '@pipecat-ai/voice-ui-kit';
-import { Plus, Trash2, Pencil } from './icons';
-import { BOT_EMOJI } from './config';
-import { useSessions } from './useSessions';
+import { Plus, Trash2, Pencil } from '../icons';
+import { useSessions } from '../hooks/useSessions';
 
 export function SessionList() {
   const { sessions, activeSessionId, createSession, switchSession, deleteSession, renameSession } =

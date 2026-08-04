@@ -58,6 +58,7 @@ from agents.main_agent import register_main_tools
 from latency_observer import ExtendedLatencyObserver
 from memory_store import MemoryStore
 from session_manager import SessionManager
+from task_store import TaskStore
 
 load_dotenv(override=True)
 
@@ -66,6 +67,11 @@ _GREETING = "你好，请用一句简短的话向我打招呼并介绍你自己�
 _LOG_DIR = Path(__file__).resolve().parent.parent / "logs"
 _LOG_DIR.mkdir(exist_ok=True)
 _FILE_SINK_ADDED = False
+
+# 由 offer 中间件从 /api/offer?session=&agent= query param 设置，run_bot 读取。
+# 用于在 Gemini 连接前激活目标会话（避免 seed 错会话）。
+_TARGET_SESSION: str | None = None
+_TARGET_AGENT: str | None = None
 
 
 def _ensure_file_log_sink() -> None:
@@ -80,6 +86,43 @@ def _ensure_file_log_sink() -> None:
     )
     logger.disable("aiortc.codecs.vpx")
     _FILE_SINK_ADDED = True
+
+
+def _filter_switch_agent_msgs(messages):
+    """从消息列表中移除 switch_agent 的 function_call / function_response / tool_calls。
+
+    用 JSON 序列化后检查 'switch_agent' 字符串，格式无关（dict / Content 对象都能处理）。
+    """
+    import json as _json
+    result = []
+    for m in messages:
+        try:
+            s = _json.dumps(m, default=str, ensure_ascii=False)
+            if "switch_agent" in s:
+                continue
+        except Exception:
+            pass
+        result.append(m)
+    return result
+
+
+def _persist_filtered(sm):
+    """持久化 session，但先过滤掉 switch_agent tool call/response（避免污染 session 历史）。"""
+    if not sm.active_session_id:
+        return
+    sm._sync_context_to_session()
+    sid = sm.active_session_id
+    filtered = _filter_switch_agent_msgs(sm._sessions.get(sid, []))
+    sm._sessions[sid] = filtered
+    meta = sm.active_session_meta
+    if meta is None:
+        return
+    from datetime import datetime
+    meta.updated_at = datetime.now().replace(microsecond=0).isoformat()
+    meta.title = sm._derive_title(filtered, meta.title)
+    sm._persist_session(sid, filtered, meta)
+    sm._session_metas.sort(key=lambda m: m.updated_at, reverse=True)
+    sm._persist_index()
 
 
 def _build_system_prompt(base_prompt, memory_store=None):
@@ -129,9 +172,10 @@ class S2SBotOutputObserver(BaseObserver):
     _CJK = r"一-鿿"
     _CJK_SPACES_RE = re.compile(rf"\s+(?=[{_CJK}])|(?<=[{_CJK}])\s+")
 
-    def __init__(self, rtvi):
+    def __init__(self, rtvi, on_turn_complete=None):
         super().__init__()
         self._rtvi = rtvi
+        self._on_turn_complete = on_turn_complete
         self._buf = ""       # 按句累计
         self._turn = ""      # 整轮文本（日志用）
         self._seen: set[int] = set()
@@ -178,6 +222,9 @@ class S2SBotOutputObserver(BaseObserver):
             self._buf = ""
             self._turn = ""
             self._seen.clear()
+            # 每轮回复完成后立即持久化 session（避免断连时丢失最后一轮回复）
+            if self._on_turn_complete:
+                await self._on_turn_complete()
 
     async def _send_bot_output(self, text: str):
         message = BotOutputMessage(
@@ -202,79 +249,108 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
 
     memory_store = MemoryStore(_project_root / "data" / "memory")
     files_dir = _project_root / "data" / "files"
+    task_store = TaskStore(_project_root / "data" / "tasks")
 
-    main_prompt = _build_system_prompt(main_cfg.system_prompt, memory_store)
+    # 预建所有 agent 的 prompt
+    agent_by_id: dict[str, AgentConfig] = {}
+    agent_prompt_by_id: dict[str, str] = {}
+    for cfg in configs:
+        agent_by_id[cfg.id] = cfg
+        agent_prompt_by_id[cfg.id] = _build_system_prompt(cfg.system_prompt, memory_store)
 
-    # Gemini Live service（原生 function calling）
-    # 模型 gemini-3.1-flash-live-preview（native-audio）。
-    # language=ZH_CN -> "cmn-CN"（pipecat 官方设置项，用于生成+转写）。native-audio 模型会自动选语言，
-    # 但显式设 cmn-CN 可向中文倾斜，且不会报错（默认 en-US 已被接受）。
-    # voice=Aoede 多语言友好。system_instruction 用中文（最强中文约束）。
-    # tools 不在此传：register_main_tools 把工具 schema 写进 context，_connect 时从 context 读并发给 Gemini。
+    # 从 offer query param 设置的目标（中间件 _capture_target 写入模块级变量）。
+    # 关键：Gemini Live 只在首次 _handle_context -> _create_initial_response 时 seed 一次历史，
+    # 之后改 main_context 不会 re-seed。所以必须在 Gemini 连接前把目标 session 载入 main_context，
+    # 否则 Gemini 永远 seed init 时最新的那个会话，切会话后 LLM 仍记得旧会话。
+    target_agent = _TARGET_AGENT
+    target_session = _TARGET_SESSION
+    logger.info(f"Target: agent={target_agent}, session={target_session or '(default)'}")
+    effective_agent = target_agent if (target_agent and target_agent in agent_by_id) else main_cfg.id
+    effective_cfg = agent_by_id[effective_agent]
+
+    # Gemini Live service（用 effective agent 的 system_instruction）
     main_service = GeminiLiveLLMService(
         api_key=os.environ["GEMINI_API_KEY"],
         settings=GeminiLiveLLMService.Settings(
             model="gemini-3.1-flash-live-preview",
             voice="Aoede",
             language=Language.ZH_CN,
-            system_instruction=main_prompt,
+            system_instruction=agent_prompt_by_id[effective_agent],
             vad=GeminiVADParams(silence_duration_ms=500),
-            # 长对话压缩：Live API 的 context_window_compression，到 80% 上下文窗口自动压缩，
-            # 避免多轮后 prompt token 持续膨胀（实测 5 轮从 1094 涨到 3708）。
             context_window_compression={"enabled": True},
         ),
     )
 
-    agent_by_id: dict[str, AgentConfig] = {}
     agent_sm_by_id: dict[str, SessionManager] = {}
     agent_context_by_id: dict[str, LLMContext] = {}
-    agent_prompt_by_id: dict[str, str] = {}
     for cfg in configs:
-        prompt = _build_system_prompt(cfg.system_prompt, memory_store)
         ctx = LLMContext()  # 不加 system message（Gemini Live 用 system_instruction，避免被转成 user 消息）
         agent_context_by_id[cfg.id] = ctx
-        agent_by_id[cfg.id] = cfg
-        agent_prompt_by_id[cfg.id] = prompt
         agent_sm_by_id[cfg.id] = SessionManager(
-            ctx, system_prompt=prompt,
+            ctx, system_prompt=agent_prompt_by_id[cfg.id],
             data_dir=_project_root / "data" / "sessions" / cfg.id,
             greeting_prompts={_GREETING, ""},
             agent_id=cfg.id, agent_name=cfg.name, agent_emoji=cfg.emoji, tts_voice=cfg.tts_voice,
         )
 
-    state: dict[str, Any] = {"agent_id": main_cfg.id, "cfg": main_cfg}
-    pending_results: dict[str, str] = {}
-    tasks: dict[str, dict] = {}
+    state: dict[str, Any] = {"agent_id": effective_agent, "cfg": effective_cfg}
     greeted_agents: set[str] = set()
 
     def active_sm() -> SessionManager:
         return agent_sm_by_id[state["agent_id"]]
 
-    main_context = agent_context_by_id[main_cfg.id]
-    # 注意：这个赋值不能删。aggregator 的 _start 不会推初始 LLMContextFrame，
-    # _ready_for_realtime_input 靠 _handle_session_ready -> _create_initial_response(for_reconnect=True) 置位，
-    # 该路径要求 _context 已存在；删了会导致用户音频被丢（_send_user_audio 会因 not _ready_for_realtime_input 早 return）。
+    main_context = agent_context_by_id[effective_agent]
+    # 激活目标 session（在 Gemini seed 前载入 main_context）
+    if target_session:
+        sm = active_sm()
+        if sm.switch_session(target_session) is None:
+            logger.warning(f"Target session {target_session} not found, using default active session")
+    # 这个赋值不能删：_ready_for_realtime_input 靠 _create_initial_response 置位，要求 _context 已存在。
     main_service._context = main_context
 
-    async def push_result(agent_id: str, result: str):
-        if state["agent_id"] != agent_id:
+    async def on_task_complete(task_id: str, result: str):
+        """worker 完成：落库 + 通知前端；仅当用户正停在该任务的 agent+session 时才念结果。"""
+        rec = task_store.get(task_id)
+        if rec is None:
             return
-        text = f"后台 worker 完成任务，结果：\n{result}\n请念给用户听。"
-        logger.info(f"[push_result] agent={agent_id} text_len={len(text)}")
-        # 3.1 兼容：InputTextRawFrame -> send_realtime_input 触发 bot 回应。
-        # 不写 main_context：Gemini session 通过 send_realtime_input 已收到结果文本，
-        # bot 念出的回应会被 assistant aggregator 写进 context（结果已在 bot 回应里）。
-        # 若再 add_message，多次 delegate_task 后 context 膨胀，reseed 时 Gemini 重复处理
-        # 历史里的 push_result 消息 -> TTFB 暴涨 + 可能触发 1006 断连。
-        await main_worker.queue_frame(InputTextRawFrame(text=text))
+        spoken = (
+            state["agent_id"] == rec.agent_id
+            and active_sm().active_session_id == rec.session_id
+        )
+        task_store.complete(task_id, result, spoken=spoken)
+        await push_tasks_update()
+        if spoken:
+            # 3.1 兼容：InputTextRawFrame -> send_realtime_input 触发 bot 回应。
+            # 不写 main_context（避免多次 delegate 后 context 膨胀触发 1006），
+            # bot 念出的回应由 assistant aggregator 写进 context。
+            text = f"后台 worker 完成任务，结果：\n{result}\n请念给用户听。"
+            logger.info(f"[on_task_complete] task={task_id} spoken (agent={rec.agent_id}, session={rec.session_id})")
+            await main_worker.queue_frame(InputTextRawFrame(text=text))
+
+    async def on_task_failed(task_id: str, error: str):
+        task_store.fail(task_id, error)
+        await push_tasks_update()
+        logger.warning(f"[on_task_failed] task={task_id} error={error}")
 
     async def push_tasks_update():
-        await main_worker.queue_frames([RTVIServerMessageFrame(data={"type": "tasks_update", "tasks": list(tasks.values())})])
+        await main_worker.queue_frames([RTVIServerMessageFrame(data={"type": "tasks_update", "tasks": [t.to_dict() for t in task_store.list_all()]})])
+
+    async def on_voice_switch_agent(agent_id: str, session_id: str):
+        """语音切角色：推 RTVI 消息让前端 reload 到目标 agent。"""
+        logger.info(f"[voice_switch_agent] -> agent={agent_id}, session={session_id}")
+        await main_worker.queue_frames([RTVIServerMessageFrame(data={
+            "type": "voice_switch_agent",
+            "agent_id": agent_id,
+            "session_id": session_id,
+        })])
 
     # 注册真实工具（weather/memory/file/delegate_task 等）的 handler + 把 schema 写进 context
     register_main_tools(
-        main_service, memory_store, agent_by_id, lambda: state["agent_id"],
-        pending_results, push_result, tasks, push_tasks_update, main_context, files_dir,
+        main_service, memory_store, agent_by_id,
+        lambda: state["agent_id"],
+        lambda: active_sm().active_session_id,
+        task_store, on_task_complete, on_task_failed, push_tasks_update,
+        on_voice_switch_agent, main_context, files_dir,
     )
 
     # context aggregator：把工具结果写回 context 并触发 send_tool_response
@@ -298,7 +374,13 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
     )
 
     # s2s 桥接：把 Gemini Live 的 output_transcription（LLMTextFrame）转成前端能收到的 BotOutput
-    main_worker.add_observer(S2SBotOutputObserver(main_worker.rtvi))
+    # 每轮回复完成后（TTSStoppedFrame）立即持久化 session，避免断连时丢失最后一轮回复
+    # 持久化时过滤掉 switch_agent 的 tool call/response（避免污染 session 历史）
+    async def _on_turn_complete():
+        sm = active_sm()
+        _persist_filtered(sm)
+
+    main_worker.add_observer(S2SBotOutputObserver(main_worker.rtvi, on_turn_complete=_on_turn_complete))
 
     latency_observer = ExtendedLatencyObserver()
 
@@ -353,12 +435,6 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
             await main_worker.queue_frame(LLMMessagesAppendFrame(
                 messages=[{"role": "user", "content": _GREETING}], run_llm=True,
             ))
-        if target_agent_id in pending_results:
-            result = pending_results.pop(target_agent_id)
-            await main_worker.queue_frame(LLMMessagesAppendFrame(
-                messages=[{"role": "user", "content": f"后台 worker 完成任务，结果：\n{result}\n请念给用户听。"}],
-                run_llm=True,
-            ))
         return True
 
     @transport.event_handler("on_client_connected")
@@ -390,12 +466,19 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
             await rtvi.send_server_response(message, {"content": memory_store.read_all()})
             return
         if msg_type == "get_tasks":
-            await rtvi.send_server_response(message, {"tasks": list(tasks.values())})
+            await rtvi.send_server_response(message, {"tasks": [t.to_dict() for t in task_store.list_all()]})
             return
-        if msg_type == "clear_task":
+        if msg_type == "delete_task":
             tid = msg_data.get("task_id")
-            if tid and tid in tasks:
-                tasks.pop(tid)
+            if tid:
+                task_store.delete(tid)
+                await push_tasks_update()
+            await rtvi.send_server_response(message, {"ok": True})
+            return
+        if msg_type == "view_task":
+            tid = msg_data.get("task_id")
+            if tid:
+                task_store.mark_viewed(tid)
                 await push_tasks_update()
             await rtvi.send_server_response(message, {"ok": True})
             return
@@ -408,7 +491,12 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
             return
         if msg_type == "new_session":
             sm = active_sm()
+            # 先把当前对话存回当前会话：new_session 内部 _persist_active_if_any 持久化的是
+            # sm.context，必须先同步 main_context -> sm.context，否则存的是旧的 sm.context。
+            sm.context.set_messages(list(main_context.messages))
             meta = sm.new_session()
+            # main_context 同步到新会话（空），避免 disconnect 时把旧对话写进新会话
+            main_context.set_messages(list(sm.context.messages))
             await _broadcast_sessions()
             await rtvi.send_server_response(message, {"ok": True, "session": meta.to_dict()})
             return
@@ -433,7 +521,15 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
                 await rtvi.send_server_response(message, {"ok": False, "error": "no session_id"})
                 return
             sm = active_sm()
+            # 先同步当前对话到当前会话（删的是当前会话时确保其内容已存；删别的会话时当前也不丢）
+            sm.context.set_messages(list(main_context.messages))
             ok = sm.delete_session(sid)
+            if ok:
+                task_store.delete_by_session(sid)
+                await push_tasks_update()
+                # 删的是当前会话 -> delete_session 已切到新会话；载入新会话到 main_context，
+                # 避免 disconnect 时把旧对话写进新会话
+                main_context.set_messages(list(sm.context.messages))
             await _broadcast_sessions()
             await rtvi.send_server_response(message, {"ok": ok})
             return
@@ -460,7 +556,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
         logger.info("Client disconnected")
         sm = active_sm()
         sm.context.set_messages(list(main_context.messages))
-        sm.persist_active()
+        _persist_filtered(sm)
         await main_worker.cancel()
 
     runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
@@ -481,6 +577,20 @@ async def bot(runner_args: RunnerArguments):
 
 
 if __name__ == "__main__":
-    from pipecat.runner.run import main
+    from pipecat.runner.run import app, main
+
+    @app.middleware("http")
+    async def _capture_target(request, call_next):
+        """从 /api/offer 的 query param 读 session/agent，写入模块级变量。
+
+        run_bot（background_tasks 里跑）读这些变量，在 Gemini 连接前激活目标会话。
+        用模块级变量而非 body 注入（BaseHTTPMiddleware 改 body 不传播到下游）。
+        单用户 demo 无并发问题。
+        """
+        global _TARGET_SESSION, _TARGET_AGENT
+        if request.url.path == "/api/offer" and request.method == "POST":
+            _TARGET_SESSION = request.query_params.get("session") or None
+            _TARGET_AGENT = request.query_params.get("agent") or None
+        return await call_next(request)
 
     main()

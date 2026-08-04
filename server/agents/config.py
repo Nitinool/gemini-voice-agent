@@ -79,38 +79,89 @@ def load_agents_config(config_path: Path | None = None) -> list[AgentConfig]:
     return configs
 
 
-async def call_worker_llm(cfg: AgentConfig, task: str) -> str:
-    """直接 HTTP 调用 worker 的 LLM API，返回文本结果.
+async def call_worker_llm_with_tools(
+    cfg: AgentConfig,
+    task: str,
+    workspace: Path,
+    memory_store,
+    on_progress=None,
+) -> str:
+    """Worker LLM with tool calling loop.
 
-    worker 共享主 agent 的 base_url 和 API key，只是 model/system_prompt 不同。
-    Phase 3 delegate_task 工具用。
+    在 workspace 目录内执行工具调用循环。最大 30 轮，不限制超时。
+    on_progress: async callback(text: str)，每调一次工具前推进度。
     """
+    from agents.worker_tools import WORKER_TOOL_SCHEMAS, execute_worker_tool
+
     if not cfg.worker:
         return "错误：该 agent 没有配置后台 worker"
 
     base_url = cfg.llm_base_url.rstrip("/")
     headers = {"Authorization": f"Bearer {os.environ['LLM_API_KEY']}", "Content-Type": "application/json"}
-    body: dict[str, Any] = {
-        "model": cfg.worker.model,
-        "messages": [
-            {"role": "system", "content": cfg.worker.system_prompt},
-            {"role": "user", "content": task},
-        ],
-        "stream": False,
-    }
-    if cfg.worker.thinking_disabled:
-        model_lower = cfg.worker.model.lower()
-        if "glm" in model_lower or "deepseek" in model_lower:
-            body["thinking"] = {"type": "disabled"}
-        elif "qwen" in model_lower:
-            body["enable_thinking"] = False
 
-    try:
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            resp = await client.post(f"{base_url}/chat/completions", json=body, headers=headers)
-            resp.raise_for_status()
-            data = resp.json()
-        return data["choices"][0]["message"]["content"]
-    except Exception as e:
-        logger.error(f"call_worker_llm failed: {e}")
-        return f"worker 执行失败: {e}"
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": cfg.worker.system_prompt},
+        {"role": "user", "content": task},
+    ]
+
+    for iteration in range(30):
+        body: dict[str, Any] = {
+            "model": cfg.worker.model,
+            "messages": messages,
+            "tools": WORKER_TOOL_SCHEMAS,
+            "stream": False,
+        }
+        if cfg.worker.thinking_disabled:
+            model_lower = cfg.worker.model.lower()
+            if "glm" in model_lower or "deepseek" in model_lower:
+                body["thinking"] = {"type": "disabled"}
+            elif "qwen" in model_lower:
+                body["enable_thinking"] = False
+
+        try:
+            async with httpx.AsyncClient(timeout=None) as client:
+                resp = await client.post(f"{base_url}/chat/completions", json=body, headers=headers)
+                resp.raise_for_status()
+                data = resp.json()
+        except Exception as e:
+            logger.error(f"worker LLM call failed at iteration {iteration}: {e}")
+            return f"worker LLM 调用失败: {e}"
+
+        msg = data["choices"][0]["message"]
+
+        # 没有工具调用 -> 最终答案
+        tool_calls = msg.get("tool_calls")
+        if not tool_calls:
+            return msg.get("content", "")
+
+        # 有工具调用 -> 执行 + 把结果加回 messages
+        messages.append(msg)
+
+        for tc in tool_calls:
+            tc_name = tc["function"]["name"]
+            tc_args_str = tc["function"]["arguments"]
+            try:
+                tc_args = json.loads(tc_args_str)
+            except Exception:
+                tc_args = {}
+
+            # 推进度
+            if on_progress:
+                await on_progress(f"正在执行 {tc_name}...")
+
+            # 执行工具
+            try:
+                result = await execute_worker_tool(tc_name, tc_args, workspace, memory_store)
+                logger.info(f"worker tool {tc_name} -> {result[:80]}")
+            except Exception as e:
+                result = f"工具执行失败: {e}"
+                logger.error(f"worker tool {tc_name} failed: {e}")
+
+            # 工具结果加回 messages
+            messages.append({
+                "role": "tool",
+                "tool_call_id": tc["id"],
+                "content": result,
+            })
+
+    return "任务超过最大轮次（30轮），已停止。部分结果可能不完整。"

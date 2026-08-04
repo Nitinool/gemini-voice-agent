@@ -9,7 +9,7 @@
  *     listening/thinking/speaking → 保持原样
  */
 import { usePipecatConnectionState } from '@pipecat-ai/voice-ui-kit';
-import { useAgentState, type AgentPhase } from './useAgentState';
+import { useAgentPhase, type AgentPhase } from '../hooks/AgentStateContext';
 
 function phaseLabel(phase: AgentPhase): string {
   switch (phase) {
@@ -41,7 +41,7 @@ function phaseColor(phase: AgentPhase): string {
 
 export function AgentStatusInline() {
   const { isConnected, isConnecting } = usePipecatConnectionState();
-  const { phase } = useAgentState();
+  const phase = useAgentPhase();
 
   let dotColor: string;
   let label: string;
