@@ -80,6 +80,35 @@ export interface RtviErrorResponse {
   error: string;
 }
 
+// ============================================================================
+// Gemini API 配置
+// ============================================================================
+
+export interface GeminiConfig {
+  model: string;
+  voice: string;
+  temperature: number;
+  frequency_penalty: number;
+  presence_penalty: number;
+  language: string;
+  vad_silence_duration_ms: number;
+  vad_prefix_padding_ms: number;
+  context_window_compression: boolean;
+  thinking_level: string;
+  thinking_budget: number;
+  enable_affective_dialog: boolean;
+  proactive_audio: boolean;
+}
+
+export interface GetGeminiConfigResponse {
+  config: Partial<GeminiConfig>;
+}
+
+export interface SaveGeminiConfigResponse {
+  ok: true;
+  message: string;
+}
+
 export interface ListSessionsResponse {
   sessions: SessionMeta[];
   active_session_id: string;

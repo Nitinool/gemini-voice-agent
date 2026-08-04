@@ -268,18 +268,62 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
     effective_agent = target_agent if (target_agent and target_agent in agent_by_id) else main_cfg.id
     effective_cfg = agent_by_id[effective_agent]
 
-    # Gemini Live service（用 effective agent 的 system_instruction）
-    main_service = GeminiLiveLLMService(
-        api_key=os.environ["GEMINI_API_KEY"],
-        settings=GeminiLiveLLMService.Settings(
-            model="gemini-3.1-flash-live-preview",
-            voice="Aoede",
-            language=Language.ZH_CN,
-            system_instruction=agent_prompt_by_id[effective_agent],
-            vad=GeminiVADParams(silence_duration_ms=500),
-            context_window_compression={"enabled": True},
+    # 读取 Gemini API 配置
+    gemini_cfg_path = _project_root / "data" / "gemini_config.json"
+    gemini_cfg: dict[str, Any] = {}
+    if gemini_cfg_path.exists():
+        try:
+            gemini_cfg = json.loads(gemini_cfg_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError) as e:
+            logger.warning(f"Failed to load gemini_config.json: {e}")
+    logger.info(f"Gemini config: model={gemini_cfg.get('model', 'gemini-3.1-flash-live-preview')}")
+
+    # Gemini Live service（用 effective agent 的 system_instruction + gemini_config 的参数）
+    _g_model = gemini_cfg.get("model", "gemini-3.1-flash-live-preview")
+    _is_25 = "2.5" in _g_model
+    _settings_kwargs: dict[str, Any] = {
+        "model": _g_model,
+        "voice": gemini_cfg.get("voice", "Aoede"),
+        "system_instruction": agent_prompt_by_id[effective_agent],
+        "vad": GeminiVADParams(
+            silence_duration_ms=gemini_cfg.get("vad_silence_duration_ms", 500),
+            prefix_padding_ms=gemini_cfg.get("vad_prefix_padding_ms") or None,
         ),
-    )
+        "context_window_compression": {"enabled": gemini_cfg.get("context_window_compression", True)},
+    }
+    # language：3.1 支持 ZH_CN，2.5 native audio 不支持语言码（自动检测），不传
+    if not _is_25:
+        _settings_kwargs["language"] = Language.ZH_CN
+    # temperature（Live API 只支持 temperature/top_k/top_p/max_output_tokens）
+    if gemini_cfg.get("temperature") is not None:
+        _settings_kwargs["temperature"] = gemini_cfg["temperature"]
+    # thinking：3.1 用 thinkingLevel，2.5 用 thinkingBudget（0=禁用则不传）
+    if _is_25:
+        _tb = gemini_cfg.get("thinking_budget", 0)
+        if _tb and _tb > 0:
+            _settings_kwargs["thinking"] = {"thinking_budget": _tb}
+    else:
+        _settings_kwargs["thinking"] = {"thinking_level": gemini_cfg.get("thinking_level", "minimal")}
+    # 2.5 专属：情感对话 + 主动音频（需要 v1alpha API 版本）
+    _need_v1alpha = False
+    if _is_25:
+        if gemini_cfg.get("enable_affective_dialog"):
+            _settings_kwargs["enable_affective_dialog"] = True
+            _need_v1alpha = True
+        if gemini_cfg.get("proactive_audio"):
+            _settings_kwargs["proactivity"] = {"proactive_audio": True}
+            _need_v1alpha = True
+
+    # v1alpha API（情感对话/主动音频需要；pipecat 默认 v1beta 不支持这些字段）
+    _service_kwargs: dict[str, Any] = {
+        "api_key": os.environ["GEMINI_API_KEY"],
+        "settings": GeminiLiveLLMService.Settings(**_settings_kwargs),
+    }
+    if _need_v1alpha:
+        _service_kwargs["http_options"] = {"api_version": "v1alpha"}
+        logger.info("Using v1alpha API for affective_dialog/proactive_audio")
+
+    main_service = GeminiLiveLLMService(**_service_kwargs)
 
     agent_sm_by_id: dict[str, SessionManager] = {}
     agent_context_by_id: dict[str, LLMContext] = {}
@@ -461,6 +505,21 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
             config_path = _project_root / "data" / "agents_config.json"
             config_path.write_text(json.dumps(msg_data, ensure_ascii=False, indent=2), encoding="utf-8")
             await rtvi.send_server_response(message, {"ok": True, "message": "配置已保存，重启生效"})
+            return
+        if msg_type == "get_gemini_config":
+            gemini_cfg_path = _project_root / "data" / "gemini_config.json"
+            cfg_data: dict[str, Any] = {}
+            if gemini_cfg_path.exists():
+                try:
+                    cfg_data = json.loads(gemini_cfg_path.read_text(encoding="utf-8"))
+                except Exception:
+                    pass
+            await rtvi.send_server_response(message, {"config": cfg_data})
+            return
+        if msg_type == "save_gemini_config":
+            gemini_cfg_path = _project_root / "data" / "gemini_config.json"
+            gemini_cfg_path.write_text(json.dumps(msg_data, ensure_ascii=False, indent=2), encoding="utf-8")
+            await rtvi.send_server_response(message, {"ok": True, "message": "Gemini 配置已保存，重启生效"})
             return
         if msg_type == "read_memory":
             await rtvi.send_server_response(message, {"content": memory_store.read_all()})

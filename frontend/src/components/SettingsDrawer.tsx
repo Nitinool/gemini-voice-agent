@@ -9,6 +9,7 @@ import { usePipecatClient } from '@pipecat-ai/client-react';
 import { useServerConfig } from '../hooks/useServerConfig';
 import { MemoryPanel } from './MemoryPanel';
 import { AgentSettings } from './AgentSettings';
+import { GeminiSettings } from './GeminiSettings';
 
 interface SettingsDrawerProps {
   open: boolean;
@@ -18,7 +19,7 @@ interface SettingsDrawerProps {
 export function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
   const client = usePipecatClient();
   const { config, loading, error, fetchConfig } = useServerConfig();
-  const [tab, setTab] = useState<'provider' | 'agents' | 'memory'>('provider');
+  const [tab, setTab] = useState<'provider' | 'gemini' | 'agents' | 'memory'>('provider');
 
   useEffect(() => {
     if (!open || !client) return;
@@ -45,6 +46,12 @@ export function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
             onClick={() => setTab('provider')}
           >
             Provider
+          </button>
+          <button
+            className={cn('settings-drawer-tab', tab === 'gemini' && 'is-active')}
+            onClick={() => setTab('gemini')}
+          >
+            Gemini
           </button>
           <button
             className={cn('settings-drawer-tab', tab === 'agents' && 'is-active')}
@@ -87,6 +94,7 @@ export function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
               )}
             </>
           )}
+          {tab === 'gemini' && <GeminiSettings />}
           {tab === 'agents' && <AgentSettings />}
           {tab === 'memory' && <MemoryPanel />}
         </div>
