@@ -24,7 +24,7 @@ from pipecat.workers.llm import tool
 from memory_store import MemoryStore
 from agents.config import AgentConfig, call_worker_llm_with_tools
 from task_store import TaskStore
-from tools.builtin.weather import CITY_CODE_MAP, WEATHER_API
+from tools.weather import CITY_CODE_MAP, WEATHER_API
 
 # exec 工具的危险命令黑名单（正则，匹配 command.lower()）
 _DANGEROUS_PATTERNS = [

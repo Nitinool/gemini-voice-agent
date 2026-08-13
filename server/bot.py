@@ -1,4 +1,4 @@
-"""gemini-live-voice - Gemini Live 端到端实时语音（原生 function calling）.
+"""gemini-voice-agent - Gemini Live 端到端实时语音（原生 function calling）.
 
 架构：
 - pipeline: transport.input -> user_agg -> GeminiLiveLLMService -> assistant_agg -> transport.output
@@ -106,13 +106,38 @@ def _filter_switch_agent_msgs(messages):
     return result
 
 
-def _persist_filtered(sm):
-    """持久化 session，但先过滤掉 switch_agent tool call/response（避免污染 session 历史）。"""
+def _clean_context_messages(messages):
+    """清理 context 消息：移除 <noise>、所有 function_call/function_response。
+
+    <noise> 是 Gemini VAD 对背景噪音的转写，2.5 模型 seed 时会报 1007 invalid argument。
+    function_call/function_response 是工具执行痕迹，seed 时不需要（bot 的文字回复已包含结果）。
+    """
+    import json as _json
+    result = []
+    for m in messages:
+        try:
+            s = _json.dumps(m, default=str, ensure_ascii=False)
+            # 跳过 noise
+            if "<noise>" in s:
+                continue
+            # 跳过 function_call / function_response
+            if "function_call" in s or "function_response" in s or "tool_calls" in s:
+                continue
+        except Exception:
+            pass
+        result.append(m)
+    return result
+
+
+def _clean_and_persist(sm):
+    """持久化 session，先清理 <noise> + 所有 function_call/function_response + switch_agent。"""
     if not sm.active_session_id:
         return
     sm._sync_context_to_session()
     sid = sm.active_session_id
-    filtered = _filter_switch_agent_msgs(sm._sessions.get(sid, []))
+    msgs = sm._sessions.get(sid, [])
+    # 清理 noise + function calls（_clean_context_messages 已涵盖 function_call/response/switch_agent）
+    filtered = _clean_context_messages(msgs)
     sm._sessions[sid] = filtered
     meta = sm.active_session_meta
     if meta is None:
@@ -349,6 +374,10 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
         sm = active_sm()
         if sm.switch_session(target_session) is None:
             logger.warning(f"Target session {target_session} not found, using default active session")
+    # 清理 main_context：移除 <noise> + function_call/function_response（2.5 seed 时会报 1007）
+    _clean_msgs = _clean_context_messages(list(main_context.messages))
+    main_context.set_messages(_clean_msgs)
+    logger.info(f"Context cleaned: {len(_clean_msgs)}/{len(_clean_msgs)} messages (noise+function_calls removed)")
     # 这个赋值不能删：_ready_for_realtime_input 靠 _create_initial_response 置位，要求 _context 已存在。
     main_service._context = main_context
 
@@ -418,11 +447,14 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
     )
 
     # s2s 桥接：把 Gemini Live 的 output_transcription（LLMTextFrame）转成前端能收到的 BotOutput
-    # 每轮回复完成后（TTSStoppedFrame）立即持久化 session，避免断连时丢失最后一轮回复
-    # 持久化时过滤掉 switch_agent 的 tool call/response（避免污染 session 历史）
+    # 每轮回复完成后（TTSStoppedFrame）：清理 context（移除 function_call/noise）+ 持久化
+    # 清理 context 是为了重连安全：2.5 模型 seed 带 function_response 会报 1007
     async def _on_turn_complete():
         sm = active_sm()
-        _persist_filtered(sm)
+        # 清理 main_context（影响重连 seed，不影响当前 Gemini 会话--Gemini 有自己的服务端状态）
+        cleaned = _clean_context_messages(list(main_context.messages))
+        main_context.set_messages(cleaned)
+        _clean_and_persist(sm)
 
     main_worker.add_observer(S2SBotOutputObserver(main_worker.rtvi, on_turn_complete=_on_turn_complete))
 
@@ -615,7 +647,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
         logger.info("Client disconnected")
         sm = active_sm()
         sm.context.set_messages(list(main_context.messages))
-        _persist_filtered(sm)
+        _clean_and_persist(sm)
         await main_worker.cancel()
 
     runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)

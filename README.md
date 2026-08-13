@@ -27,7 +27,7 @@ pipeline: SmallWebRTCInputTransport -> ChineseGeminiLiveLLMService -> SmallWebRT
 ### 后端（bot，端口 7860）
 
 ```powershell
-cd D:\Programs\gemini-live-voice
+cd D:\Programs\gemini-voice-agent
 $env:PYTHONIOENCODING = "utf-8"
 $env:PYTHONUTF8 = "1"
 .venv\Scripts\python.exe server\bot.py -t webrtc
@@ -36,7 +36,7 @@ $env:PYTHONUTF8 = "1"
 ### 前端（vite，端口 5173）
 
 ```powershell
-cd D:\Programs\gemini-live-voice\frontend
+cd D:\Programs\gemini-voice-agent\frontend
 pnpm install
 pnpm dev
 ```

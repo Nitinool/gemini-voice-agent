@@ -1,7 +1,7 @@
-﻿[project]
-name = "doubao-realtime-voice"
+[project]
+name = "gemini-voice-agent"
 version = "0.1.0"
-description = "璞嗗寘绔埌绔疄鏃惰闊?(pipecat + Doubao S2S realtime, 绾鍒扮鏃犵骇鑱?"
+description = "Gemini Live 端到端实时语音助手 (pipecat + google-genai, 原生 function calling)"
 requires-python = ">=3.11"
 dependencies = [
     "pipecat-ai[webrtc,websocket,runner,google]>=1.5.0",

@@ -1,4 +1,8 @@
-# Voice Agent Demo — 项目规划 v1.0
+> ⚠️ **已过时（归档）**：这是项目最早期的规划方案（Deepgram + Cartesia + OpenAI 多 persona 演示），
+> 已被当前的 Gemini Live 端到端方案取代。当前事实以根目录 `README.md` / `PROGRESS.md` 为准。
+> 保留于此仅作历史参考。
+
+# Voice Agent Demo - 项目规划 v1.0
 
 > 多 persona 语音交互演示项目。前端展示多个 AI 助手头像（豆包 / 小爱同学 / Siri / DeepSeek），用户通过语音呼喊名字唤醒对应助手并进行对话。
 >

@@ -1,7 +1,7 @@
-# gemini-live-voice 项目进度
+# gemini-voice-agent 项目进度
 
 > Google Gemini Live 端到端实时语音 + pipecat + 原生 function calling。
-> 路径：`D:\Programs\gemini-live-voice\`
+> 路径：`D:\Programs\gemini-voice-agent\`
 > 起源：从 doubao-realtime-voice 复制，service 从 DoubaoRealtimeService 换成 GeminiLiveLLMService。
 
 ## 架构
@@ -65,7 +65,7 @@ pipeline: transport.input -> user_agg -> GeminiLiveLLMService -> assistant_agg -
 ## 启动
 
 ```powershell
-cd D:\Programs\gemini-live-voice
+cd D:\Programs\gemini-voice-agent
 # 1. bot（SmallWebRTC runner，端口 7860）
 .venv\Scripts\python.exe server\bot.py -t webrtc
 # 2. 前端（另一终端，端口 5173）
