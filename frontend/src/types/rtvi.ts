@@ -109,6 +109,40 @@ export interface SaveGeminiConfigResponse {
   message: string;
 }
 
+// ============================================================================
+// 级联模式配置 + 运行模式
+// ============================================================================
+
+export interface CascadedConfig {
+  stt: {
+    resource_id: string;
+    language: string;
+    end_window_size: number;
+  };
+  tts: {
+    resource_id: string;
+    voice: string;
+    sample_rate: number;
+  };
+  llm: {
+    model: string;
+    temperature: number;
+  };
+  vad: {
+    stop_secs: number;
+  };
+}
+
+export interface GetCascadedConfigResponse {
+  config: Partial<CascadedConfig>;
+}
+
+export type RuntimeMode = 'gemini_live' | 'cascaded';
+
+export interface GetRuntimeModeResponse {
+  mode: RuntimeMode;
+}
+
 export interface ListSessionsResponse {
   sessions: SessionMeta[];
   active_session_id: string;
@@ -188,11 +222,37 @@ export interface HistoryReplayMessage {
   messages: HistoryMessage[];
 }
 
+// ============================================================================
+// 延迟指标（latency_update 推送）
+// ============================================================================
+
+export interface LatencyMetrics {
+  response_secs: number | null;
+  ttfb_secs: number | null;
+  processing_secs: number | null;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  reasoning_tokens: number | null;
+  events: string[];
+}
+
+export interface LatencyUpdateMessage {
+  type: 'latency_update';
+  response_secs: number | null;
+  ttfb_secs: number | null;
+  processing_secs: number | null;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  reasoning_tokens: number | null;
+  events: string[];
+}
+
 /** 所有自定义 server 消息的判别联合。*/
 export type ServerMessage =
   | SessionsUpdateMessage
   | TasksUpdateMessage
   | HistoryReplayMessage
+  | LatencyUpdateMessage
   | { type: string; [key: string]: unknown };
 
 /** 类型守卫：从 ServerMessage 收窄到具体类型。*/

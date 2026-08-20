@@ -25,6 +25,7 @@ import { SessionActivator } from './components/SessionActivator';
 import { SendTextInput } from './components/SendTextInput';
 import { StatusOverlay } from './components/StatusOverlay';
 import { PersonaKaraokeOverlay } from './components/PersonaKaraokeOverlay';
+import { LatencyBadge } from './components/LatencyBadge';
 
 /** Plasma 全屏背景层（固定金色配色）.*/
 function PlasmaBackground() {
@@ -73,6 +74,7 @@ export default function App() {
             <main className="app-main">
               <PlasmaBackground />
               <div className="top-bar">
+                <LatencyBadge />
                 <div className="slogan">
                   <span className="slogan-text">The innovation to move this world</span>
                 </div>

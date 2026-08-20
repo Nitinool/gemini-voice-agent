@@ -88,6 +88,17 @@ def _ensure_file_log_sink() -> None:
     _FILE_SINK_ADDED = True
 
 
+def _load_runtime_mode(project_root: Path) -> str:
+    """读 data/runtime_config.json 的 mode 字段（gemini_live | cascaded）."""
+    path = project_root / "data" / "runtime_config.json"
+    if not path.exists():
+        return "gemini_live"
+    try:
+        return json.loads(path.read_text(encoding="utf-8")).get("mode", "gemini_live")
+    except (json.JSONDecodeError, OSError):
+        return "gemini_live"
+
+
 def _filter_switch_agent_msgs(messages):
     """从消息列表中移除 switch_agent 的 function_call / function_response / tool_calls。
 
@@ -553,6 +564,15 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
             gemini_cfg_path.write_text(json.dumps(msg_data, ensure_ascii=False, indent=2), encoding="utf-8")
             await rtvi.send_server_response(message, {"ok": True, "message": "Gemini 配置已保存，重启生效"})
             return
+        if msg_type == "get_runtime_mode":
+            mode = _load_runtime_mode(_project_root)
+            await rtvi.send_server_response(message, {"mode": mode})
+            return
+        if msg_type == "save_runtime_mode":
+            rt_cfg_path = _project_root / "data" / "runtime_config.json"
+            rt_cfg_path.write_text(json.dumps({"mode": msg_data.get("mode", "gemini_live")}, ensure_ascii=False, indent=2), encoding="utf-8")
+            await rtvi.send_server_response(message, {"ok": True, "message": "运行模式已保存，重启 bot 生效"})
+            return
         if msg_type == "read_memory":
             await rtvi.send_server_response(message, {"content": memory_store.read_all()})
             return
@@ -664,7 +684,14 @@ async def bot(runner_args: RunnerArguments):
         webrtc_connection=runner_args.webrtc_connection,
         params=TransportParams(audio_in_enabled=True, audio_out_enabled=True, video_in_enabled=True),
     )
-    await run_bot(transport, runner_args)
+    mode = _load_runtime_mode(Path(__file__).resolve().parent.parent)
+    logger.info(f"Runtime mode: {mode}")
+    if mode == "cascaded":
+        # 延迟导入，避免与 cascaded.py 的反向 import 形成循环
+        from cascaded import run_bot_cascaded
+        await run_bot_cascaded(transport, runner_args)
+    else:
+        await run_bot(transport, runner_args)
 
 
 if __name__ == "__main__":

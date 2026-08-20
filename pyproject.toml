@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Gemini Live 端到端实时语音助手 (pipecat + google-genai, 原生 function calling)"
 requires-python = ">=3.11"
 dependencies = [
-    "pipecat-ai[webrtc,websocket,runner,google]>=1.5.0",
+    "pipecat-ai[webrtc,websocket,runner,google,silero]>=1.5.0",
     "python-dotenv>=1.0",
     "loguru>=0.7",
     "pyyaml>=6.0",

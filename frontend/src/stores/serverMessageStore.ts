@@ -12,7 +12,7 @@
  * 用 setTasksFromFetch，若已 tasksInitialized 则丢弃（避免旧 fetch 覆盖新推送）。
  */
 import { useSyncExternalStore } from 'react';
-import type { SessionMeta, TaskRecord, HistoryMessage } from '../types/rtvi';
+import type { SessionMeta, TaskRecord, HistoryMessage, LatencyMetrics } from '../types/rtvi';
 import { setHistoryEntries, type HistoryEntry } from './historyPersonaStore';
 
 export interface ServerMessageState {
@@ -21,6 +21,7 @@ export interface ServerMessageState {
   activeAgentId: string;
   tasks: TaskRecord[];
   tasksInitialized: boolean;
+  latency: LatencyMetrics | null;
 }
 
 const INITIAL: ServerMessageState = {
@@ -29,6 +30,7 @@ const INITIAL: ServerMessageState = {
   activeAgentId: 'main',
   tasks: [],
   tasksInitialized: false,
+  latency: null,
 };
 
 let state: ServerMessageState = INITIAL;
@@ -104,6 +106,19 @@ export function dispatchServerMessage(raw: unknown): void {
         }
         setHistoryEntries(list);
       }
+      break;
+    case 'latency_update':
+      patch({
+        latency: {
+          response_secs: (inner.response_secs as number | null) ?? null,
+          ttfb_secs: (inner.ttfb_secs as number | null) ?? null,
+          processing_secs: (inner.processing_secs as number | null) ?? null,
+          prompt_tokens: (inner.prompt_tokens as number | null) ?? null,
+          completion_tokens: (inner.completion_tokens as number | null) ?? null,
+          reasoning_tokens: (inner.reasoning_tokens as number | null) ?? null,
+          events: Array.isArray(inner.events) ? (inner.events as string[]) : [],
+        },
+      });
       break;
   }
 }

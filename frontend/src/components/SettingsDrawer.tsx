@@ -7,9 +7,11 @@ import { useEffect, useState } from 'react';
 import { Button, cn } from '@pipecat-ai/voice-ui-kit';
 import { usePipecatClient } from '@pipecat-ai/client-react';
 import { useServerConfig } from '../hooks/useServerConfig';
+import { useRuntimeMode } from '../hooks/useRuntimeMode';
 import { MemoryPanel } from './MemoryPanel';
 import { AgentSettings } from './AgentSettings';
 import { GeminiSettings } from './GeminiSettings';
+import { CascadedSettings } from './CascadedSettings';
 
 interface SettingsDrawerProps {
   open: boolean;
@@ -19,12 +21,20 @@ interface SettingsDrawerProps {
 export function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
   const client = usePipecatClient();
   const { config, loading, error, fetchConfig } = useServerConfig();
-  const [tab, setTab] = useState<'provider' | 'gemini' | 'agents' | 'memory'>('provider');
+  const { mode, fetchMode, saveMode } = useRuntimeMode();
+  const [tab, setTab] = useState<'provider' | 'gemini' | 'cascaded' | 'agents' | 'memory'>('provider');
+  const [modeMsg, setModeMsg] = useState('');
 
   useEffect(() => {
     if (!open || !client) return;
     fetchConfig();
-  }, [open, client, fetchConfig]);
+    fetchMode();
+  }, [open, client, fetchConfig, fetchMode]);
+
+  const onSwitchMode = async (m: 'gemini_live' | 'cascaded') => {
+    const ok = await saveMode(m);
+    setModeMsg(ok ? `✓ 已切到 ${m}，重启 bot 生效` : '✗ 切换失败');
+  };
 
   return (
     <>
@@ -40,6 +50,25 @@ export function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
           </Button>
         </div>
 
+        <div className="settings-mode-selector">
+          <span className="settings-mode-label">运行模式</span>
+          <button
+            className={cn('settings-mode-btn', mode === 'gemini_live' && 'is-active')}
+            onClick={() => onSwitchMode('gemini_live')}
+            disabled={!client}
+          >
+            Gemini Live（端到端）
+          </button>
+          <button
+            className={cn('settings-mode-btn', mode === 'cascaded' && 'is-active')}
+            onClick={() => onSwitchMode('cascaded')}
+            disabled={!client}
+          >
+            级联（豆包STT+DeepSeek+豆包TTS）
+          </button>
+          {modeMsg && <span className="settings-mode-msg">{modeMsg}</span>}
+        </div>
+
         <div className="settings-drawer-tabs">
           <button
             className={cn('settings-drawer-tab', tab === 'provider' && 'is-active')}
@@ -52,6 +81,12 @@ export function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
             onClick={() => setTab('gemini')}
           >
             Gemini
+          </button>
+          <button
+            className={cn('settings-drawer-tab', tab === 'cascaded' && 'is-active')}
+            onClick={() => setTab('cascaded')}
+          >
+            级联
           </button>
           <button
             className={cn('settings-drawer-tab', tab === 'agents' && 'is-active')}
@@ -95,6 +130,7 @@ export function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
             </>
           )}
           {tab === 'gemini' && <GeminiSettings />}
+          {tab === 'cascaded' && <CascadedSettings />}
           {tab === 'agents' && <AgentSettings />}
           {tab === 'memory' && <MemoryPanel />}
         </div>
